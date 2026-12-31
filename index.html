@@ -43,7 +43,7 @@ dialog{color:var(--t);width:min(420px,94vw);max-height:85vh;padding:16px;backgro
 <script>
 // PASTE YOUR TWO VALUES HERE (never a secret key, never your AI key)
 const SUPABASE_URL='https://qiwvkynloilfxgpehigg.supabase.co';
-const SUPABASE_KEY='paste_your_whole_key_here';
+const SUPABASE_KEY='sb_publishable_jqIZx7oz6IKhh_26VhJccw_ZrcIXzEx';
 const sb=supabase.createClient(SUPABASE_URL,SUPABASE_KEY);
 const ok=r=>{if(r.error)throw r.error;return r.data};
 const snap=r=>({id:r.path.split('/').pop(),exists:true,data:()=>r.data});
