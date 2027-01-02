@@ -125,6 +125,7 @@ body{background-size:cover;background-position:center;background-attachment:fixe
 .board{display:grid;gap:3px;width:min(360px,100%);margin:0 auto 8px}.board button{aspect-ratio:1;padding:0;min-height:0;min-width:0;border-radius:6px;font-size:min(30px,7.5vw);line-height:1}
 .chess{gap:0}.chess button{border-radius:0;border:0;background:#777}.chess button.dk{background:#444}.chess button.sel{background:#3a8f4a}.w{color:#fff;text-shadow:0 0 2px #000}.bk{color:#000;text-shadow:0 0 2px #fff}
 .c4 button{border-radius:50%}.c4 button.X{background:#e33}.c4 button.O{background:#fd3}
+.tagart{width:18px;height:18px;object-fit:cover;border-radius:3px;vertical-align:middle;margin-right:4px}
 </style></head><body>
 <svg class="wave" viewBox="0 0 1600 200" preserveAspectRatio="none"><path fill="#777" d="M0 95q100 -36 200 0 t200 0 t200 0 t200 0 t200 0 t200 0 t200 0 t200 0 V200H0Z"/></svg>
 <svg class="wave" viewBox="0 0 1600 200" preserveAspectRatio="none"><path fill="#fff" d="M0 118q100 -28 200 0 t200 0 t200 0 t200 0 t200 0 t200 0 t200 0 t200 0 V200H0Z"/></svg>
@@ -171,6 +172,12 @@ const ok=r=>{if(r.error)throw r.error;return r.data};
 const snap=r=>({id:r.path.split('/').pop(),exists:true,data:()=>r.data});
 const get=async p=>ok(await sb.from('docs').select().eq('path',p).maybeSingle());
 const put=async(p,data)=>ok(await sb.from('docs').upsert({path:p,data}));
+const resync=new Set,live_ch=new Map;
+// catch up after the tab sleeps or the connection drops
+let away=0;const catchUp=()=>{sb.realtime.connect();resync.forEach(f=>f())};
+document.addEventListener('visibilitychange',()=>{if(document.hidden)away=Date.now();else{if(away&&Date.now()-away>15000)catchUp();if(typeof track==='function'&&me)track()}});
+addEventListener('online',catchUp);
+setInterval(()=>{if(!document.hidden)live_ch.forEach((ch,load)=>{if(ch.state!=='joined')load()})},10000);
 const database={
 doc:p=>({get:async()=>{const r=await get(p);return r?snap(r):{exists:false}},
 set:async(v,o)=>put(p,o&&o.merge?{...(await get(p))?.data,...v}:v),
@@ -181,8 +188,8 @@ onSnapshot(cb,err){let dead=false;const rows=new Map;
 const emit=()=>{if(dead)return;let l=[...rows.values()];if(order)l.sort((x,y)=>y.data[order]-x.data[order]);cb({docs:l.slice(0,max).map(snap)})};
 const load=async()=>{let r=sb.from('docs').select().eq('col',c);if(order)r=r.order('data->'+order,{ascending:false});const{data,error}=await r.limit(max);if(dead)return;if(error)return err&&err(error);data.forEach(x=>rows.set(x.path,x));emit()};
 // apply only the changed row, so large profiles aren't downloaded again (saves bandwidth)
-const ch=sb.channel(c+Math.random()).on('postgres_changes',{event:'*',schema:'public',table:'docs',filter:'col=eq.'+c},e=>{if(e.new&&e.new.path){rows.set(e.new.path,e.new);emit()}}).subscribe(st=>{if(st==='SUBSCRIBED')load()});load();
-return()=>{dead=true;sb.removeChannel(ch)}}};return q}};
+const ch=sb.channel(c+Math.random()).on('postgres_changes',{event:'*',schema:'public',table:'docs',filter:'col=eq.'+c},e=>{if(e.new&&e.new.path&&e.new.data){rows.set(e.new.path,e.new);emit()}else if(e.eventType!=='DELETE')load()}).subscribe(st=>{if(st==='SUBSCRIBED')load()});load();resync.add(load);live_ch.set(load,ch);
+return()=>{dead=true;resync.delete(load);live_ch.delete(load);sb.removeChannel(ch)}}};return q}};
 const $=i=>document.getElementById(i);
 const FONTS={'':'Default',Orbitron:'Orbitron',Arial:'Arial',Unbounded:'Unbounded',Pacifico:'Pacifico',Wingdings:'Wingdings','Courier New':'Typewriter','Comic Sans MS':'Comic Sans'};
 let pref={};try{pref=JSON.parse(localStorage.getItem('6pref'))||{}}catch(e){}
@@ -301,7 +308,7 @@ const FLAIRS={ember:['🔥','Ember',350],ocean:['🌊','Ocean',350],blossom:['�
 function av(n){const u=users[n]||{},e=h('div',{className:'pf',onclick:()=>profile(n)});if(n==='echo'){const pic=img((mod.echo||{}).pfp);if(pic)e.style.backgroundImage=pic;else e.textContent='E'}else if(!u.nopfp){if(img(u.pfp))e.style.backgroundImage=img(u.pfp);else e.textContent=(u.name||n)[0].toUpperCase()}if(RINGS[u.ring])e.classList.add('r-'+u.ring);else if(u.frame)paintFrame(e,u.frame);return e}
 function tagInfo(k){if(TAGS[k])return[TAGS[k][0],k];if(ACH[k])return[ACH[k][0],ACH[k][1]==='sent'?'chat':'spend'];
 const m=/^m:([^:]+):(\d+)$/.exec(k||'');return m&&servers[m[1]]?[servers[m[1]].name+' - '+m[2]+' members','crew']:null}
-function badge(k){const t=tagInfo(k);if(!t)return null;const e=h('span',{className:'tag '+t[1],textContent:t[0]});if(k==='niche')e.insertAdjacentHTML('afterbegin',CAT);if(k==='slat'){const g='<svg viewBox="0 0 16 11"><path d="M0 1h15v4H9L8 7H6l-1 4H1l2-6H0z"/></svg>';e.insertAdjacentHTML('afterbegin',g);e.insertAdjacentHTML('beforeend',g)}return e}
+function badge(k){const t=tagInfo(k);if(!t)return null;const e=h('span',{className:'tag '+t[1],textContent:t[0]});const art={saiyan:'saiyanwarriorsprite.gif',exvy:'exvy.gif'}[k];if(art){const pic=h('img',{src:art,alt:'',className:'tagart'});pic.onerror=()=>pic.remove();e.prepend(pic)}if(k==='niche')e.insertAdjacentHTML('afterbegin',CAT);if(k==='slat'){const g='<svg viewBox="0 0 16 11"><path d="M0 1h15v4H9L8 7H6l-1 4H1l2-6H0z"/></svg>';e.insertAdjacentHTML('afterbegin',g);e.insertAdjacentHTML('beforeend',g)}return e}
 function who(n){const u=users[n]||{};return (users[me].friends||{})[n]||u.name||(n==='echo'?'Echo':n)}
 function header(){if(!me)return;const u=users[me];$('cash').textContent='$'+u.cash+' Cash';$('me').replaceChildren(av(me),h('span',{textContent:u.name+(u.status?' — '+u.status:'')}));$('me').onclick=()=>profile(me);$('me').firstChild.onclick=null}
 let view='home';const shut=new Set;
@@ -429,7 +436,7 @@ if(cmd==='/bans'||cmd==='/mutes'){$('in').value='';return modList(cmd.slice(1,-1
 if(/^\/poll(\s|$)/i.test(t)){$('in').value='';return pollForm(c,t.slice(5).trim())}
 if(editing){const m=editing;closeEmoji();if(t===m.t)return setReply();
 try{await db.doc(m.p).update({t,edited:Date.now()});if(editing===m)setReply()}catch(e){alertBox('Could not save the edit.')}return}
-const re=reply;setReply();closeEmoji();$('in').value='';try{await post(c,me,t,re?{re}:{})}catch(e){$('in').value=t;return alertBox('Message not sent. Check that you have access to interact.')}
+const re=reply;setReply();closeEmoji();$('in').value='';try{await post(c,me,t,re?{re}:{})}catch(e){$('in').value=t;return alertBox('Message not sent: '+(e.message||'no connection'))}
 const dm=c.startsWith('dm_'),to=dm?[other()]:(t.match(/@\w+/g)||[]).map(x=>x.slice(1).toLowerCase());
 if(re&&!dm&&re.u!==me&&re.u!=='echo'&&!to.includes(re.u))to.push(re.u);
 if(to.length&&c!==echoKey()&&c!=='announcements')db.doc('pings/'+rid()).set({from:me,to,dm,ts:Date.now()}).catch(()=>{});
